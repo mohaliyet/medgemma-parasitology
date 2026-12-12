@@ -59,3 +59,21 @@ Status: implementation prepared, execution pending. Independent private Kaggle n
 Researcher-reported first run stopped at Kaggle secret retrieval (BackendError); subsequent run passed authentication, loading and CUDA residency. Source digest reported: `cc63de524933107ea28cab8dea80a72bff3c6df6b109695e8dd5a5b68e066789`, implementation head `5bddd71447e7d39169fcede3972eb1052c63fb94`. Eager high-budget attempt: 1,064 actual visual tokens, 1,146 total tokens, padded patch tensor [1,10080,768]. Positive generation stopped with OutOfMemoryError in eager_attention_forward/softmax, before any prediction. GPU 0/1 peak allocated 13.861/5.796 GiB; peak reserved 13.988/5.799 GiB; loading allocations unchanged at 8.997/5.796 GiB. No negative fixture reached. Overall NOT PASSED.
 
 Corrective candidate: vision-only SDPA with PyTorch efficient-attention-only kernel policy; verify all three backbone config settings, leave 280-token default eager and preserve the high-budget device map, checkpoint, precision and prompt. No automatic fallback, offload, quantization or resolution change. Retry pending; actual kernel compatibility is unverified. Budget and attention backend will differ between E0.2a and corrected E0.2b, so do not attribute latency or memory changes solely to resolution.
+
+### E0.2b final qualification: PASS (2026-12-12)
+
+Researcher-reported interactive Kaggle execution. Independently recomputed SHA-256 of model_check.py at implementation commit `f08881849c6e57e9ba5e9ba605c4aeb5549eed07` matches report: `0a4f7f0ab9c653ae0022bac20fcf099a39868c9edf6189aa26637c4e522ffe2b`. Model revision and runtime versions unchanged. Actual configured attention: vision SDPA, text/audio eager; efficient-only SDPA policy. All named parameters CUDA-resident; explicit 12/30 layer partition retained.
+
+| Metric | Result |
+|---|---|
+| Visual budget / actual image tokens | 1,120 / 1,064 (both cases) |
+| Total sequence / padded patch tensor | 1,146 / [1,10080,768] |
+| Load time | 136.744 s |
+| GPU 0/1 load allocation | 8.997 / 5.796 GiB |
+| GPU 0/1 peak allocated (max across cases) | 9.442 / 5.960 GiB |
+| GPU 0/1 peak reserved | 9.545 / 6.016 GiB |
+| Positive fixture | 44 tokens, 8.032 s, IoU 0.9159096256592426 |
+| Negative fixture | 2 tokens, 1.924 s, zero detections |
+| Format | 2/2 normalized valid; 1/2 bare JSON; no truncation |
+
+Positive normalized yxyx [301,145,724,556], original xyxy [116.0,180.6,444.8,434.4]. Compared with E0.2a, observed IoU increases by 1.505 percentage points. At the same high budget, GPU 0's observed peak is 4.419 GiB (31.88%) below the failed eager run's recorded peak. This is a comparison against an incomplete run, not a full-inference memory savings benchmark. Different budget and attention backend confound E0.2a vs E0.2b; single positive/negative fixture and uncontrolled timings do not establish a resolution effect or microscopy performance. Source digest verification does not independently attest execution. CPU tests not independently executed. E0.2 synthetic qualification complete; next E0.3 development-only microscopy pilot. A matched 280-token SDPA control is required before attributing any differences to resolution alone.
