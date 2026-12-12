@@ -5,7 +5,7 @@ Goal: verify gated model access, FP16 loading across dual T4s, image-conditioned
 ## First-time authorization
 
 1. Sign in to [the model page](https://huggingface.co/google/medgemma-2-E4B-it) and accept the model's access terms.
-2. Create a read-only or fine-grained gated-model read token at [Hugging Face tokens](https://huggingface.co/settings/tokens). Do not paste it into code, terminal commands, GitHub or chat.
+2. Reuse an existing read-only or fine-grained gated-model read token, or create one at [Hugging Face tokens](https://huggingface.co/settings/tokens) if needed. Do not paste it into code, terminal commands, GitHub or chat.
 3. From repository root:
 
 ```bash
@@ -15,7 +15,7 @@ python3 experiments/E0_2/prepare.py "$KAGGLE_USER"
 kaggle kernels push -p .kaggle/e0-2 --no-run --accelerator NvidiaTeslaT4
 ```
 
-4. Open https://www.kaggle.com/code/YOUR_USERNAME/medgemma-e4b-check in the editor. Add-ons > Secrets: create/attach `HF_TOKEN`. Verify private visibility, internet enabled and GPU T4 x2. Save Version > Save & Run All. Do not re-push via CLI after attaching secrets without rechecking attachment.
+4. Open https://www.kaggle.com/code/YOUR_USERNAME/medgemma-e4b-check in the editor. Add-ons > Secrets: attach the existing `Hugging_Face` secret (or create it with the existing token value if the token name exists only on Hugging Face). The Kaggle secret label is case-sensitive. Verify private visibility, internet enabled and GPU T4 x2. Save Version > Save & Run All. Do not re-push via CLI after attaching secrets without rechecking attachment.
 
 ```bash
 kaggle kernels status "$KAGGLE_USER/medgemma-e4b-check"

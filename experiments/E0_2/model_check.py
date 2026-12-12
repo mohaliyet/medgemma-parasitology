@@ -90,9 +90,9 @@ def main():
                     for i in range(2)]
 
         report["stage"] = "authentication"
-        token = UserSecretsClient().get_secret("HF_TOKEN")
+        token = UserSecretsClient().get_secret("Hugging_Face")
         if not token:
-            raise RuntimeError("Missing HF_TOKEN")
+            raise RuntimeError("Missing Hugging_Face secret")
         revision = HfApi().model_info(MODEL_ID, token=token).sha
         if not revision or not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise RuntimeError("Could not resolve model revision")
