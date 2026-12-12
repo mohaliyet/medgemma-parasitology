@@ -35,3 +35,21 @@ python3 -m unittest discover -s experiments/E0_3 -p 'test_*.py' -v
 ```
 
 The core uses only the Python standard library; the earlier boundary notebook also uses Pillow. The draft prompt asks for four exact species labels and visible-part normalized yxyx boxes. Parser rejects entire malformed responses, including duplicate keys and invalid classes/coordinates; single complete Markdown fence allowed. No NMS, score fabrication or semantic repair. The COCO manifest includes empty-annotation images and ignores unreferenced files; GT raw and visible clipped coordinates are both retained. Crowd/ignore flags require a separate policy. Matching uses deterministic min-cost max-flow, maximizing match count before total IoU among class-compatible edges at threshold 0.5. Undefined ratios are null, not zero. Count MAE/bias computed per image, including invalid model responses as empty; positive bias means overcount. Missing/infrastructure failures block aggregation. Both raw and clipped analyses use identical predictions. The prompt is provisional and requires development-only testing. No final inference is authorized; the next implementation is a checkpointed inference runner with separate development manifest and frozen final protocol.
+
+## E0.3.2b: checkpointed microscopy pilot
+
+Prepare a separate private development dataset with at most 50 unique authorized fields of view, ideally 20–50, in a directory containing images/ and a COCO valid.json (or another explicit non-test/non-calibration filename). Select independently of final test predictions; document source partition and slide/participant separation where possible. Do not attach final datasets to the pilot notebook. The generator requires both final JSON SHA-256 digests from the private E0.3.1 report and a development attestation; it rejects exact final annotation digests and test/calibration path names, but cannot prove lack of image overlap. Before final evaluation, compare private image-content hashes and provenance across partitions.
+
+```bash
+python3 -m unittest discover -s experiments/E0_3 -p 'test_*.py' -v
+read -rp "Kaggle username: " KAGGLE_USER
+read -rp "Private development dataset owner/slug: " DEV_DATASET
+read -rp "Development relative directory (or .): " DEV_SPLIT
+read -rp "Development annotation filename: " DEV_JSON
+read -rp "P1.5v2 final JSON SHA256: " FINAL1
+read -rp "P3.0 final JSON SHA256: " FINAL2
+python3 experiments/E0_3/prepare_pilot.py "$KAGGLE_USER" --dataset "$DEV_DATASET" --split "$DEV_SPLIT" --annotation "$DEV_JSON" --budget 1120 --final-annotation-sha256 "$FINAL1" "$FINAL2" --confirm-development
+kaggle kernels push -p .kaggle/e0-3-pilot-1120 --no-run --accelerator NvidiaTeslaT4
+```
+
+Open private medgemma-development-1120, enable internet and two T4 GPUs, attach Hugging_Face secret, Run All. Repeat with budget 280 and corresponding directory for the matched control. Both use vision SDPA efficient-only, pinned revision and package versions, FP16, explicit placement, greedy decoding, no thinking, provisional 1024 new-token cap. The 280 SDPA and longer generation cap remain unqualified. Each completed image is atomically persisted under /kaggle/working/development_checkpoint_BUDGET, bound to source/runtime/model/prompt/data digests. Resume in the same runtime by rerunning the last cell. For a new Kaggle session, preserve and restore the complete private checkpoint directory (e.g. private notebook output or private upload) before invoking run; /kaggle/working is not guaranteed persistent. Do not publish checkpoint files or generated notebooks. Different run identities fail closed; use a new directory/session for a changed configuration. Infrastructure errors interrupt and leave prior rows intact, malformed or truncated responses are recorded as invalid (empty for primary scoring). Only aggregate pilot_report.json is printed; share that report, not raw responses. Completion PASS is engineering only, not an accuracy threshold. No final inference authorized.
