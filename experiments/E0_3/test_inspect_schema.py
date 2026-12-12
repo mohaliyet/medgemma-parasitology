@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from inspect_schema import inspect_split
+from inspect_schema import inspect_split, clip_xywh, is_outside, close_box, parse_yolo
 
 class SchemaTests(unittest.TestCase):
     def setUp(self):
@@ -50,6 +50,24 @@ class SchemaTests(unittest.TestCase):
     def test_unknown_schema(self):
         self.data = {"objects": []}
         self.assertFalse(self.report()["passed"])
+
+class BoundaryTests(unittest.TestCase):
+    def test_clip_and_overlap(self):
+        self.assertEqual(clip_xywh([-5, 10, 20, 30], 100, 100), [0, 10, 15, 30])
+        self.assertEqual(clip_xywh([110, 10, 20, 30], 100, 100)[2], 0)
+        self.assertTrue(is_outside([90, 10, 20, 30], 100, 100))
+        self.assertFalse(is_outside([90, 10, 10, 30], 100, 100))
+
+    def test_yolo_conversion(self):
+        category, box = parse_yolo("1 0.5 0.5 0.2 0.4", 100, 200)[0]
+        self.assertEqual(category, 1)
+        self.assertTrue(close_box(box, [40, 60, 20, 80], 1e-6))
+        self.assertFalse(close_box(box, [40, 60, 22, 80]))
+
+    def test_invalid_yolo(self):
+        for text in ("0 0.5 0.5 0.2", "0 0.5 0.5 nan 0.2", "0 0.5 0.5 0 0.2"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_yolo(text, 100, 100)
 
 if __name__ == "__main__":
     unittest.main()

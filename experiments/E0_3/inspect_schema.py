@@ -1,6 +1,8 @@
 """Read-only structural inspection; never decode images or emit image identifiers."""
 import json
 import math
+from collections import Counter
+from statistics import median
 from pathlib import Path
 
 SPLITS = ("p1.5v2_test", "p3.0_test")
@@ -115,12 +117,150 @@ def inspect_split(root):
         and all(row["name"] for row in report["categories"]))
     return report
 
+def clip_xywh(box, width, height):
+    x, y, w, h = box
+    x1, y1 = max(0.0, x), max(0.0, y)
+    x2, y2 = min(width, x+w), min(height, y+h)
+    return [x1, y1, max(0.0, x2-x1), max(0.0, y2-y1)]
+
+def is_outside(box, width, height):
+    x, y, w, h = box
+    return x < -1e-6 or y < -1e-6 or x+w > width+1e-6 or y+h > height+1e-6
+
+def close_box(a, b, tolerance=1.0):
+    # Compare both corners, not independent width/height errors.
+    return max(abs(a[0]-b[0]), abs(a[1]-b[1]),
+               abs(a[0]+a[2]-b[0]-b[2]),
+               abs(a[1]+a[3]-b[1]-b[3])) <= tolerance
+
+def parse_yolo(text, width, height):
+    rows = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split()
+        if len(fields) != 5:
+            raise ValueError("Not a five-field detection label")
+        category = int(fields[0])
+        cx, cy, w, h = map(float, fields[1:])
+        if not all(map(math.isfinite, (cx, cy, w, h))) or w <= 0 or h <= 0:
+            raise ValueError("Invalid YOLO dimensions")
+        rows.append((category, [(cx-w/2)*width, (cy-h/2)*height, w*width, h*height]))
+    return rows
+
+def boundary_diagnostics(root):
+    """Metadata-only investigation. No annotations changed; no image pixels decoded."""
+    from PIL import Image
+    counts = Counter()
+    sides = Counter()
+    overlap_fractions = []
+    extra_suffixes = Counter()
+    images_dir, labels_dir = root / "images", root / "labels"
+    data = json.loads((root / "test.json").read_text(encoding="utf-8"))
+    image_by_id = {}
+    referenced = set()
+    labels = {}
+    for row in data["images"]:
+        name = row["file_name"].replace("\\", "/")
+        if name.startswith("images/"):
+            name = name[len("images/"):]
+        width, height = row["width"], row["height"]
+        path = images_dir / name
+        referenced.add(name)
+        image_by_id[row["id"]] = (width, height)
+        # Do not follow unexpected paths outside the split.
+        if not path.resolve().is_relative_to(images_dir.resolve()):
+            counts["unsafe_image_paths"] += 1
+            continue
+        try:
+            with Image.open(path) as image:
+                if image.size != (width, height):
+                    counts["header_dimension_mismatches"] += 1
+                counts["headers_read"] += 1
+        except (OSError, ValueError, Image.DecompressionBombError):
+            counts["header_read_failures"] += 1
+        label = labels_dir / Path(name).with_suffix(".txt")
+        if not label.resolve().is_relative_to(labels_dir.resolve()):
+            counts["unsafe_label_paths"] += 1
+            continue
+        if not label.is_file():
+            counts["missing_yolo_labels"] += 1
+            continue
+        try:
+            labels[row["id"]] = parse_yolo(label.read_text(encoding="utf-8"), width, height)
+            counts["yolo_label_files_read"] += 1
+        except (OSError, ValueError):
+            counts["invalid_yolo_label_files"] += 1
+    for path in images_dir.rglob("*"):
+        if (path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+                and path.relative_to(images_dir).as_posix() not in referenced):
+            extra_suffixes[path.suffix.lower()] += 1
+            label = labels_dir / path.relative_to(images_dir).with_suffix(".txt")
+            if label.is_file():
+                counts["extra_images_with_yolo_label"] += 1
+    for ann in data["annotations"]:
+        if ann["image_id"] not in image_by_id:
+            continue
+        width, height = image_by_id[ann["image_id"]]
+        box = ann["bbox"]
+        if not isinstance(box, list) or len(box) != 4 or not all(map(numeric, box)):
+            continue
+        x, y, w, h = box
+        if w <= 0 or h <= 0 or not is_outside(box, width, height):
+            continue
+        counts["out_of_bounds"] += 1
+        for side, crosses in (("left", x < -1e-6), ("top", y < -1e-6),
+                              ("right", x+w > width+1e-6), ("bottom", y+h > height+1e-6)):
+            if crosses:
+                sides[side] += 1
+        clipped = clip_xywh(box, width, height)
+        fraction = clipped[2]*clipped[3]/(w*h)
+        overlap_fractions.append(fraction)
+        if fraction == 0:
+            counts["zero_image_overlap"] += 1
+        else:
+            counts["positive_image_overlap"] += 1
+        if ann["image_id"] not in labels:
+            counts["outside_boxes_without_readable_yolo"] += 1
+            continue
+        candidates = [candidate for category, candidate in labels[ann["image_id"]]
+                      if category == ann["category_id"]]
+        raw = any(close_box(box, candidate) for candidate in candidates)
+        clipped_match = fraction > 0 and any(close_box(clipped, candidate) for candidate in candidates)
+        key = ("both" if raw and clipped_match else "raw_only" if raw
+               else "clipped_only" if clipped_match else "neither")
+        counts["outside_yolo_"+key] += 1
+    keys = ("headers_read", "header_dimension_mismatches", "header_read_failures",
+            "unsafe_image_paths", "unsafe_label_paths", "missing_yolo_labels",
+            "invalid_yolo_label_files", "yolo_label_files_read", "extra_images_with_yolo_label",
+            "out_of_bounds", "zero_image_overlap", "positive_image_overlap",
+            "outside_boxes_without_readable_yolo", "outside_yolo_both",
+            "outside_yolo_raw_only", "outside_yolo_clipped_only", "outside_yolo_neither")
+    return {"counts": {key: counts[key] for key in keys},
+            "crossed_sides": {key: sides[key] for key in ("left", "top", "right", "bottom")},
+            "unreferenced_image_extensions": dict(sorted(extra_suffixes.items())),
+            "visible_area_fraction": ({
+                "minimum": round(min(overlap_fractions), 6),
+                "median": round(median(overlap_fractions), 6),
+                "maximum": round(max(overlap_fractions), 6),
+            } if overlap_fractions else None),
+            "yolo_comparison": "same category, corners within 1 pixel; existence only, not one-to-one",
+            "annotations_modified": False}
+
 def main():
     root = Path(DATASET_ROOT)
-    report = {"qualification": "E0.3.1", "source_sha256": SOURCE_SHA256,
+    report = {"qualification": "E0.3.1-boundary-diagnostics", "source_sha256": SOURCE_SHA256,
               "inference_performed": False, "images_decoded": False,
               "splits": {split: inspect_split(root / split) for split in SPLITS}}
-    report["passed"] = all(row["passed"] for row in report["splits"].values())
+    for split, row in report["splits"].items():
+        try:
+            row["boundary_diagnostics"] = boundary_diagnostics(root / split)
+        except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            row["boundary_diagnostics_error_type"] = type(exc).__name__
+    report["passed"] = all(row["passed"] and "boundary_diagnostics" in row
+                           and not any(row["boundary_diagnostics"]["counts"][key]
+                                       for key in ("header_dimension_mismatches", "header_read_failures", "unsafe_image_paths", "unsafe_label_paths"))
+                           for row in report["splits"].values())
     payload = json.dumps(report, indent=2, allow_nan=False)
     Path("/kaggle/working/schema_report.json").write_text(payload+"\n", encoding="utf-8")
     print(payload)

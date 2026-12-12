@@ -81,3 +81,7 @@ Positive normalized yxyx [301,145,724,556], original xyxy [116.0,180.6,444.8,434
 ## E0.3.1: final dataset schema inspection
 
 Prepared private CPU-only notebook for read-only structural checks on the two independent final test partitions. No image decoding, inference or prompt tuning. Dataset identifier supplied locally; no private image paths or annotations published. Execution pending. A development-only microscopy dataset remains required for E0.3.2. The experimental protocol now defines independent evaluations rather than ID/OOD assignments relative to pretraining. See [instructions](../experiments/E0_3/README.md).
+
+### Initial schema report: NOT PASSED
+
+Researcher-reported source digest `d8e1fbeec2f0188ef5679584292d3e03e2c8a4ebb3443082e91f34ea92e61542` at candidate `3fb328c4b0f39423ca54d25fed694bf5b0de5bf7`. Both splits accessible; COCO-like JSON, four consistent category IDs, zero missing references, duplicate IDs, orphan IDs or invalid box dimensions. P1.5v2: 753 image files, 752 JSON images/YOLO files, 1,781 boxes; 1 extra image, 167 out-of-bounds. P3.0: 1,009 image files/JSON images/YOLO files, 7,199 boxes; 207 out-of-bounds. Trichuris name differs by spelling. No inference or pixel decoding reported. Added aggregate read-only boundary diagnostics (header dimensions, overlap, YOLO raw/clipped proximity, extra-image label presence). No clipping, exclusion or modification approved. Rerun pending.

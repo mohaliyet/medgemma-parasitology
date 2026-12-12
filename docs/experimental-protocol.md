@@ -25,3 +25,7 @@ Primary metrics: precision, recall and F1 at IoU >= 0.5 with one-to-one class-aw
 Record exact model revisions, precision, quantization, preprocessing, prompts, decoding settings, software, hardware, raw outputs and evaluation version. Do not publish per-image results, identifiers or data without authorization. No clinical use is implied.
 
 References: [MedGemma model card](https://developers.google.com/health-ai-developer-foundations/medgemma/model-card), [Kaggle CLI](https://github.com/Kaggle/kaggle-cli).
+
+## Annotation compatibility (provisional)
+
+Both final datasets report category IDs 0 Ascaris lumbricoides, 1 Trichuris trichiura (source spellings T. trichuria and T. trichiura), 2 Hookworm, 3 Schistosoma mansoni. Map these exact source aliases deterministically without rewriting annotations. Initial structural inspection reports one unreferenced image and out-of-bounds boxes in both datasets. The ground-truth manifest and boundary policy remain unresolved; inspect structural diagnostics and historical evaluation conventions before freezing them. Do not silently clip or discard annotations or assume unreferenced images are negatives. Do not inspect final image pixels or model predictions to choose the policy.
