@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"E0_2"))
-from pilot import Checkpoint, response_from_row, MAX_NEW_TOKENS
+from pilot import Checkpoint, response_from_row, MAX_NEW_TOKENS, operational_stop, final_manifest
 
 class PilotTests(unittest.TestCase):
     def test_resume_identity(self):
@@ -30,6 +30,18 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(b.rows,{})
             b.commit(1,{"content":"[]"})
             self.assertEqual(set(Checkpoint(path,{"budget":280},[1]).rows),{1})
+
+    def test_operational_stop(self):
+        self.assertFalse(operational_stop(9,752,10))
+        self.assertTrue(operational_stop(10,752,10))
+        self.assertFalse(operational_stop(10,752,0))
+        self.assertFalse(operational_stop(752,752,10))
+        with self.assertRaises(ValueError):
+            operational_stop(0,752,-1)
+
+    def test_final_manifest_wrong_split(self):
+        with self.assertRaises(ValueError):
+            final_manifest(Path("development"),"development","0"*64)
 
     def test_response_policy(self):
         row=dict(generated_tokens=2,visual_tokens=200,truncated=False,

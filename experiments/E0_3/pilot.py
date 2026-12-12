@@ -1,4 +1,4 @@
-"""Development-only MedGemma E4B pilot. Never run on final evaluation partitions."""
+"""Shared MedGemma E4B runner; final runs require qualified manifests and frozen protocol."""
 import hashlib
 import io
 import json
@@ -13,9 +13,8 @@ from model_check import MODEL_ID, MODEL_REVISION, e4b_device_map
 
 ATTENTION = {"": "eager", "vision_config": "sdpa", "text_config": "eager", "audio_config": "eager"}
 MAX_NEW_TOKENS = 1024
-FINAL_ANNOTATIONS = {
-    # Digests of final manifests supplied privately at runtime, not in source.
-}
+FINAL_COUNTS = {"p1.5v2_test": (752,1781,167), "p3.0_test": (1009,7199,207)}
+FINAL_PROTOCOL = "E1-zero-shot-v1"
 MAX_IMAGES = 50
 
 def digest(data):
@@ -50,6 +49,33 @@ def dev_manifest(root, annotation, forbidden_digests):
     # No per-image identifiers or hashes printed; aggregate digest only.
     manifest_sha = digest(encode([[s.image_id, s.width, s.height, hashes[s.image_id]] for s in samples]))
     return samples, annotation_sha, hashes, manifest_sha
+
+def final_manifest(root, split, expected_digest):
+    if split not in FINAL_COUNTS or Path(root).name != split:
+        raise ValueError("Unqualified final split")
+    samples, annotation_sha = load_coco(root, "test.json")
+    if annotation_sha != expected_digest:
+        raise ValueError("Final annotation fingerprint mismatch")
+    n, a, boundary = FINAL_COUNTS[split]
+    if (len(samples), sum(len(s.raw) for s in samples)) != (n,a):
+        raise ValueError("Final manifest inventory mismatch")
+    # Exact clipping can also affect sub-tolerance boxes, so compare using
+    # the same tolerance as the qualified schema inspector.
+    crossings = sum(g.box[0] < -1e-6 or g.box[1] < -1e-6
+                    or g.box[2] > s.width+1e-6 or g.box[3] > s.height+1e-6
+                    for s in samples for g in s.raw)
+    if crossings != boundary:
+        raise ValueError("Final boundary inventory mismatch")
+    hashes = {s.image_id:digest(s.path.read_bytes()) for s in samples}
+    manifest_sha = digest(encode([[s.image_id,s.width,s.height,hashes[s.image_id]]
+                                  for s in samples]))
+    return samples, annotation_sha, hashes, manifest_sha
+
+def operational_stop(completed, total, limit):
+    """A cumulative cap changes scheduling, never the scientific manifest."""
+    if type(limit) is not int or limit < 0:
+        raise ValueError("Invalid cumulative stop")
+    return completed < total and limit > 0 and completed >= limit
 
 class Checkpoint:
     """Single-writer atomic file per completed image, bound to complete run identity."""
@@ -103,7 +129,7 @@ def response_from_row(row, width, height, budget):
     except (ValueError, TypeError):
         return (), False, False
 
-def run(config):
+def run(config, *, stop_after=0):
     import fcntl
     import torch
     import transformers
@@ -116,23 +142,38 @@ def run(config):
     from kaggle_secrets import UserSecretsClient
 
     output = Path("/kaggle/working")
-    report_path = output/"pilot_report.json"
-    report = {"qualification":"E0.3.2b", "development_only":True, "passed":False,
-              "stage":"preflight", "completed":0}
+    final = config.get("protocol") == FINAL_PROTOCOL
+    split = config.get("split") if final else "development"
+    budget = config["budget"]
+    if budget not in (280,1120) or (final and split not in FINAL_COUNTS):
+        raise ValueError("Unsupported run identity")
+    tag = f"{split}_{budget}"
+    report_path = output/(f"E1_{tag}_report.json" if final else "pilot_report.json")
+    report = {"qualification":"E1" if final else "E0.3.2b", "development_only":not final,
+              "split":split, "passed":False, "stage":"preflight", "completed":0}
     lock = None
     try:
-        if config["development_only"] is not True:
+        operational_stop(0,1,stop_after)
+        if final:
+            if config.get("development_only") is not False or type(config.get("dataset_version")) is not int or config["dataset_version"] < 1:
+                raise ValueError("Final protocol and dataset version attestation required")
+        elif config.get("development_only") is not True:
             raise ValueError("Development attestation required")
-        budget = config["budget"]
-        if budget not in (280,1120):
-            raise ValueError("Unsupported budget")
-        forbidden = set(config["forbidden_annotation_sha256"])
-        if len(forbidden) != 2 or any(len(s)!=64 or any(c not in "0123456789abcdef" for c in s) for s in forbidden):
-            raise ValueError("Both final annotation digests required")
         root = Path(config["root"]).resolve()
         if not root.is_relative_to(Path("/kaggle/input").resolve()):
             raise ValueError("Expected Kaggle input directory")
-        samples, ann_sha, hashes, manifest_sha = dev_manifest(root,config["annotation"],forbidden)
+        if final:
+            samples, ann_sha, hashes, manifest_sha = final_manifest(root,split,config["expected_annotation_sha256"])
+        else:
+            forbidden = set(config["forbidden_annotation_sha256"])
+            if len(forbidden) != 2 or any(len(s)!=64 or any(c not in "0123456789abcdef" for c in s) for s in forbidden):
+                raise ValueError("Both final annotation digests required")
+            samples, ann_sha, hashes, manifest_sha = dev_manifest(root,config["annotation"],forbidden)
+        # Verify the actual embedded module files, not just supplied digests.
+        import evaluation, model_check
+        for name, file in (("pilot",__file__),("evaluation",evaluation.__file__),("model_check",model_check.__file__)):
+            if digest(Path(file).read_bytes()) != config["source_sha256"][name]:
+                raise ValueError("Source fingerprint mismatch")
         report.update(images=len(samples), annotation_sha256=ann_sha, manifest_sha256=manifest_sha,
                       visual_token_budget=budget, source_sha256=config["source_sha256"])
         if torch.cuda.device_count()!=2 or any("T4" not in torch.cuda.get_device_name(i) for i in range(2)):
@@ -149,9 +190,12 @@ def run(config):
                         preprocessing="Pillow RGB, no EXIF transpose", device_map=e4b_device_map(),
                         annotation_sha256=ann_sha, manifest_sha256=manifest_sha,
                         runtime=runtime, source_sha256=config["source_sha256"])
+        if final:
+            identity.update(protocol=FINAL_PROTOCOL, split=split, dataset_version_attested=config["dataset_version"],
+                            geometry="coco_manifest_visible_box_clip_v1", iou_threshold=0.5)
         report["identity"] = identity
-        checkpoint_dir = output/f"development_checkpoint_{budget}"
-        lock = (output/f".development_{budget}.lock").open("a")
+        checkpoint_dir = output/(f"E1_checkpoint_{tag}" if final else f"development_checkpoint_{budget}")
+        lock = (output/f".{tag}.lock").open("a")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         checkpoint = Checkpoint(checkpoint_dir, identity, [s.image_id for s in samples])
         for sample in samples:
@@ -170,7 +214,7 @@ def run(config):
             return [{"gpu":i,"peak_allocated_gib":round(torch.cuda.max_memory_allocated(i)/2**30,3),
                      "peak_reserved_gib":round(torch.cuda.max_memory_reserved(i)/2**30,3)} for i in range(2)]
 
-        if len(checkpoint.rows) < len(samples):
+        if len(checkpoint.rows) < len(samples) and not operational_stop(len(checkpoint.rows),len(samples),stop_after):
             report["stage"]="model_loading"
             token = UserSecretsClient().get_secret("Hugging_Face")
             if not token:
@@ -252,7 +296,14 @@ def run(config):
                 report["completed"]=len(checkpoint.rows)
                 print(f"Completed {report['completed']}/{len(samples)}",flush=True)
                 atomic_json(report_path,report)
+                if operational_stop(len(checkpoint.rows),len(samples),stop_after):
+                    break
 
+        if operational_stop(len(checkpoint.rows),len(samples),stop_after):
+            report["stage"]="operational_stop"
+            report["operational_passed"]=True
+            # Do not expose predictions or accuracy before completing the manifest.
+            return report
         report["stage"]="evaluation"
         responses={}
         bare_count=0
@@ -273,6 +324,7 @@ def run(config):
         # Engineering completion is not a scientific accuracy threshold.
         report["stage"]="complete"
         report["passed"]=True
+        report["operational_passed"]=True
     except Exception as exc:
         report["error_type"]=type(exc).__name__
     finally:
