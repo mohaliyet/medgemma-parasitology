@@ -1,6 +1,7 @@
 """Synthetic MedGemma 2 E4B GPU feasibility check; no microscopy data."""
 import json
 import platform
+import re
 import traceback
 import time
 from pathlib import Path
@@ -43,6 +44,12 @@ def e4b_device_map():
         for i in range(42)
     })
     return placement
+
+def normalize_response(text):
+    """Accept bare JSON or one complete Markdown JSON fence; never repair JSON."""
+    text = text.strip()
+    match = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", text, flags=re.DOTALL | re.IGNORECASE)
+    return (match.group(1).strip(), "markdown_fence") if match else (text, "bare")
 
 def parse_boxes(text):
     """Strict JSON schema and normalized yxyx -> original xyxy."""
@@ -190,15 +197,23 @@ def main():
             row["memory"] = memory()
             new_tokens = generated[0][n:]
             row["generated_tokens"] = int(new_tokens.numel())
+            row["truncated"] = row["generated_tokens"] >= MAX_NEW_TOKENS
             raw = processor.decode(new_tokens, skip_special_tokens=False)
             row["raw_response"] = raw
             try:
                 response = processor.parse_response(raw, prefix=inputs["input_ids"])["content"]
                 row["parsed_response"] = response
-                boxes = parse_boxes(response)
+                normalized, wrapper = normalize_response(response)
+                row["response_wrapper"] = wrapper
+                row["normalized_response"] = normalized
+                try:
+                    json.loads(response)
+                    row["raw_content_valid_json"] = True
+                except json.JSONDecodeError:
+                    row["raw_content_valid_json"] = False
+                boxes = parse_boxes(normalized)
                 row["valid_json"] = True
                 row["boxes_xyxy"] = boxes
-                row["truncated"] = row["generated_tokens"] >= MAX_NEW_TOKENS
                 if case == "positive":
                     row["iou"] = iou(boxes[0], EXPECTED) if len(boxes) == 1 else 0.0
                     row["passed"] = len(boxes) == 1 and row["iou"] >= 0.5 and not row["truncated"]

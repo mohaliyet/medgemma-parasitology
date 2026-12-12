@@ -1,6 +1,6 @@
 """CPU-only tests; no model dependencies or downloads."""
 import unittest
-from model_check import parse_boxes, iou, EXPECTED, e4b_device_map
+from model_check import parse_boxes, iou, EXPECTED, e4b_device_map, normalize_response
 
 class ParsingTests(unittest.TestCase):
     def test_nonsquare_conversion(self):
@@ -19,6 +19,27 @@ class ParsingTests(unittest.TestCase):
         for text in ("{}", "not json", '[{"label":"wrong","box_2d":[0,0,1,1]}]'):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 parse_boxes(text)
+
+    def test_observed_fenced_prediction(self):
+        raw = '```json\n[{"box_2d":[301,136,714,564],"label":"red rectangle"}]\n```'
+        payload, wrapper = normalize_response(raw)
+        self.assertEqual(wrapper, "markdown_fence")
+        boxes = parse_boxes(payload)
+        for actual, expected in zip(boxes[0], [108.8, 180.6, 451.2, 428.4]):
+            self.assertAlmostEqual(actual, expected)
+        self.assertAlmostEqual(iou(boxes[0], EXPECTED), 76608 / 85038.72)
+
+    def test_bare_and_fenced_empty(self):
+        self.assertEqual(normalize_response(" [] "), ("[]", "bare"))
+        self.assertEqual(normalize_response("```JSON\r\n[]\r\n```"), ("[]", "markdown_fence"))
+
+    def test_reject_extraneous_or_malformed_output(self):
+        for raw in ("prefix\n```json\n[]\n```", "```json\n[]\n```\nsuffix",
+                    "```json\n[]", "```json\n[\n```",
+                    "```json\n[]\n```\n```json\n[]\n```",
+                    "```json\n[{\"label\":\"wrong\",\"box_2d\":[0,0,1,1]}]\n```"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                parse_boxes(normalize_response(raw)[0])
 
     def test_nonoverlap(self):
         self.assertEqual(iou([0,0,10,10], EXPECTED), 0)
