@@ -89,3 +89,14 @@ Researcher-reported source digest `d8e1fbeec2f0188ef5679584292d3e03e2c8a4ebb3443
 ### Boundary diagnostic report and proposed evaluation policy
 
 Researcher-reported digest `7b6ec180882617b02000b458a7f1fff0d2f7d1219d3374d982fa5ef362913c09` at implementation `10576bcf655ef9e2a7c487e89cf6cf111eb9c8ef`. All 1,761 referenced image headers match declared dimensions; all referenced YOLO labels readable. All 374 outside boxes overlap the image and have a same-class raw YOLO candidate within 1 px (existence only). Visible area fraction min/median/max P1.5v2 0.974138/0.993536/0.999748; P3.0 0.827111/0.998840/0.999793. Extra JPEG has no YOLO label. Raw gate NOT PASSED, documented exceptions are compatible with proposed visible-box evaluation. Use original COCO manifest, preserve all annotated objects, clip GT in memory for primary metrics and report raw-box sensitivity separately; do not modify source or infer extra image is negative. Added policy-specific gate retaining raw status and original JSON digests; rerun pending. No final image decoding or inference. Historical metric equivalence unverified; separate development dataset still required.
+
+### E0.3.1 policy qualification: PASS
+
+Researcher-reported CPU-only Kaggle execution of candidate `f9febb5c1e6281c7125268a14cc384ee816ffe46`; reported inspector SHA-256 `f5b0026f986dbcc657a70babfb1330be09ae56bcd8bfbf04b8837b45922077b3`. Both split-specific policy checks passed and overall passed=true under coco_manifest_visible_box_clip_v1. The original strict raw gate remains false. Neither final image pixels nor model inference was used.
+
+| Dataset | COCO manifest images | Annotations | Boundary-crossing boxes | Unreferenced image files |
+|---|---:|---:|---:|---:|
+| P1.5v2 | 752 | 1781 | 167 | 1 |
+| P3.0 | 1009 | 7199 | 207 | 0 |
+
+All 1,761 referenced headers match annotation dimensions; all 374 affected boxes have positive image overlap and a same-class raw YOLO candidate within one pixel. The final report records each original annotation JSON's SHA-256; retain these fingerprints in the private run records. No original annotations modified. Primary evaluation uses the COCO manifest and visible-box clipping; raw coordinates are retained for sensitivity analysis. The unreferenced unlabeled JPEG is not a manifest member or known negative. The schema-policy check is qualified on the supplied report; actual clipping in the evaluation adapter, full image-content fingerprinting, dataset version pinning, historical metric compatibility, independent CPU test execution, and microscopy inference remain outstanding. Next: E0.3.2 on a separate authorized development-only partition.
