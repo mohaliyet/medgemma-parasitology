@@ -24,4 +24,28 @@ A dual-GPU arithmetic check does not establish model feasibility. T4 lacks nativ
 
 Status: first run NOT PASSED (researcher-reported JSON). Authentication, processor loading and checkpoint dispatch succeeded with Transformers 5.15.0 and Accelerate 1.15.0. Automatic placement allocated 2.257 GiB on GPU 0 and 11.960 GiB on GPU 1, with `model.embed_vision`, `model.embed_audio` and parts of the audio tower on disk. The no-offload guard stopped before inference. Source SHA-256: `17d9376f93ad6f96a772da14d5738eb2e2e6f325f800e6c24dd5d66aedb488e9`; model revision `394ee9f08c07a240872abc64a7b63e0bb8cbc13b`.
 
-Corrective candidate: explicit 12/30 decoder-layer split, co-locate visual and PLE input paths on GPU 0, retain FP16 and the same checkpoint revision, verify CUDA residency and capture sanitized traceback locations. Second interactive run (researcher-reported): GPU-only placement and both inference calls passed, zero non-CUDA parameters. Loading 127.297 s; GPU allocated peaks 9.622/5.842 GiB; positive/negative inference 6.476/0.691 s. Source SHA-256 `a14f7876184a23463d4e5ecbbcfe45dc57a9f571575a5ed13fceba662c036f50`. Overall NOT PASSED because positive JSON was enclosed in Markdown fences. Negative returned `[]`. Offline coordinate calculation from positive response [301,136,714,564] gives xyxy [108.8,180.6,451.2,428.4] and IoU approximately 0.9009, not a replacement for the original failed report. Parser correction accepts exactly one complete JSON fence, preserves raw output and separately records raw JSON compliance; rerun pending. See [instructions](../experiments/E0_2/README.md). The synthetic rectangle/blank pair qualifies engineering behavior, not parasite recognition. No 26B feasibility result yet.
+Corrective candidate: explicit 12/30 decoder-layer split, co-locate visual and PLE input paths on GPU 0, retain FP16 and the same checkpoint revision, verify CUDA residency and capture sanitized traceback locations. Second interactive run (researcher-reported): GPU-only placement and both inference calls passed, zero non-CUDA parameters. Loading 127.297 s; GPU allocated peaks 9.622/5.842 GiB; positive/negative inference 6.476/0.691 s. Source SHA-256 `a14f7876184a23463d4e5ecbbcfe45dc57a9f571575a5ed13fceba662c036f50`. Overall NOT PASSED because positive JSON was enclosed in Markdown fences. Negative returned `[]`. Offline coordinate calculation from positive response [301,136,714,564] gives xyxy [108.8,180.6,451.2,428.4] and IoU approximately 0.9009, not a replacement for the original failed report. Parser correction accepts exactly one complete JSON fence, preserves raw output and separately records raw JSON compliance; third-run results follow below. See [instructions](../experiments/E0_2/README.md). The synthetic rectangle/blank pair qualifies engineering behavior, not parasite recognition. No 26B feasibility result yet.
+
+### E0.2a final qualification: PASS (2026-12-12)
+
+Researcher-reported interactive Kaggle run. The SHA-256 of the tracked model_check.py at commit `3ac1b0cbac2c4799f50d7a69172e86c210a5ed34` was independently recomputed and matches the reported source digest `2391ff5ed48ada86ba5c96c136067f0dc00d180b794bdff3015d528dba0f1e27`. This verifies consistency of the reported digest with the repository source, not independent attestation of GPU execution.
+
+| Check | Result |
+|---|---|
+| Model revision | `394ee9f08c07a240872abc64a7b63e0bb8cbc13b` |
+| Runtime | Python 3.13.16; PyTorch 2.11.0+cu130; CUDA 13.0; Transformers 5.15.0; Accelerate 1.15.0; HF Hub 1.33.0 |
+| Configuration | FP16, eager attention, greedy, thinking disabled, 280 visual tokens, 256 generation limit |
+| Placement | Explicit 12/30 decoder split; all named parameters on CUDA |
+| Model loading time | 301.833 s (includes retrieval/loading work; not a controlled benchmark) |
+| Loading allocation, GPU 0/1 | 8.997 / 5.796 GiB |
+| Peak allocated memory, GPU 0/1 | 9.622 / 5.842 GiB |
+| Peak reserved memory, GPU 0/1 | 9.664 / 5.873 GiB |
+| Positive fixture | 44 generated tokens; 6.622 s; IoU 0.9008602199092369 |
+| Negative fixture | 2 generated tokens; 0.722 s; zero detections |
+| Output validity | 2/2 after normalization; 1/2 bare JSON; no truncation |
+
+Positive normalized yxyx: [301,136,714,564]; original-image xyxy: [108.8,180.6,451.2,428.4]. Expected xyxy: [120,180,440,420]. Positive response used a complete Markdown fence, negative response was bare JSON. No semantic repair performed.
+
+The processor reported 2,520 patch positions (each 768 components) and 348 total input sequence tokens. Both fixtures produced the same shapes. The two positive runs with explicit placement produced identical coordinates; this is limited repeatability evidence, not a determinism guarantee.
+
+Scope: only synthetic two-image engineering qualification at 280 visual tokens. CPU unit-test execution has not been independently confirmed. No microscopy performance, 1,120-token feasibility, or 26B feasibility is established. Next: qualify 1,120 visual tokens using the same fixtures, then proceed to a development-only microscopy pilot.
