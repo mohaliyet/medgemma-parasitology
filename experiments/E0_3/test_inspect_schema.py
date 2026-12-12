@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from inspect_schema import inspect_split, clip_xywh, is_outside, close_box, parse_yolo
+from inspect_schema import inspect_split, clip_xywh, is_outside, close_box, parse_yolo, evaluation_policy
 
 class SchemaTests(unittest.TestCase):
     def setUp(self):
@@ -68,6 +68,33 @@ class BoundaryTests(unittest.TestCase):
         for text in ("0 0.5 0.5 0.2", "0 0.5 0.5 nan 0.2", "0 0.5 0.5 0 0.2"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 parse_yolo(text, 100, 100)
+
+class PolicyTests(unittest.TestCase):
+    def test_documented_exception_and_fail_closed(self):
+        n, a, extra, outside = 752, 1781, 1, 167
+        row = dict(schema="coco_like", json_images=n, json_annotations=a,
+                   json_categories=4, unreferenced_image_files=extra,
+                   out_of_bounds_xywh_boxes=outside, image_files=n+extra,
+                   txt_label_files=n, duplicate_ids={"images":0,"annotations":0,"categories":0},
+                   categories=[{"id":i,"name":name} for i,name in enumerate(
+                       ("A. lumbricoides","T. trichuria","Hookworm","S. mansoni"))])
+        for k in ("missing_image_references","duplicate_image_paths","invalid_image_dimensions",
+                  "orphan_image_ids","orphan_category_ids","invalid_xywh_boxes"):
+            row[k]=0
+        counts = dict(headers_read=n,yolo_label_files_read=n,out_of_bounds=outside,
+                      positive_image_overlap=outside,outside_yolo_both=132,outside_yolo_raw_only=35)
+        for k in ("header_dimension_mismatches","header_read_failures","unsafe_image_paths",
+                  "unsafe_label_paths","missing_yolo_labels","invalid_yolo_label_files",
+                  "extra_images_with_yolo_label","zero_image_overlap",
+                  "outside_boxes_without_readable_yolo","outside_yolo_clipped_only","outside_yolo_neither"):
+            counts[k]=0
+        row["boundary_diagnostics"]={"counts":counts}
+        self.assertTrue(evaluation_policy("p1.5v2_test",row))
+        counts["zero_image_overlap"]=1
+        self.assertFalse(evaluation_policy("p1.5v2_test",row))
+        counts["zero_image_overlap"]=0
+        row["unreferenced_image_files"]=2
+        self.assertFalse(evaluation_policy("p1.5v2_test",row))
 
 if __name__ == "__main__":
     unittest.main()

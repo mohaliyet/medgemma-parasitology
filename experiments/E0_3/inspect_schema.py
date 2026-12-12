@@ -1,5 +1,6 @@
 """Read-only structural inspection; never decode images or emit image identifiers."""
 import json
+import hashlib
 import math
 from collections import Counter
 from statistics import median
@@ -247,9 +248,53 @@ def boundary_diagnostics(root):
             "yolo_comparison": "same category, corners within 1 pixel; existence only, not one-to-one",
             "annotations_modified": False}
 
+EXPECTED_INVENTORY = {
+    "p1.5v2_test": (752, 1781, 1, 167),
+    "p3.0_test": (1009, 7199, 0, 207),
+}
+CATEGORY_ALIASES = {
+    0: {"A. lumbricoides"},
+    1: {"T. trichuria", "T. trichiura"},
+    2: {"Hookworm"},
+    3: {"S. mansoni"},
+}
+
+def evaluation_policy(split, row):
+    """Qualify only the documented exceptions; preserve the strict raw result."""
+    if row.get("schema") != "coco_like" or "boundary_diagnostics" not in row:
+        return False
+    d = row["boundary_diagnostics"]["counts"]
+    n, a, extra, outside = EXPECTED_INVENTORY[split]
+    if tuple(row.get(k) for k in ("json_images", "json_annotations",
+                                  "unreferenced_image_files", "out_of_bounds_xywh_boxes")) != (n, a, extra, outside):
+        return False
+    if (row.get("image_files") != n+extra or row.get("txt_label_files") != n
+            or row.get("json_categories") != 4 or row.get("invalid_row_type")
+            or row.get("invalid_id_type")
+            or any(row.get("duplicate_ids", {}).values())):
+        return False
+    categories = row.get("categories", [])
+    if len(categories) != 4 or {c["id"] for c in categories} != set(CATEGORY_ALIASES):
+        return False
+    if not all(c["name"] in CATEGORY_ALIASES[c["id"]] for c in categories):
+        return False
+    if any(row.get(k, -1) != 0 for k in (
+        "missing_image_references", "duplicate_image_paths", "invalid_image_dimensions",
+        "orphan_image_ids", "orphan_category_ids", "invalid_xywh_boxes")):
+        return False
+    if any(d.get(k, -1) != 0 for k in (
+        "header_dimension_mismatches", "header_read_failures", "unsafe_image_paths",
+        "unsafe_label_paths", "missing_yolo_labels", "invalid_yolo_label_files",
+        "extra_images_with_yolo_label", "zero_image_overlap",
+        "outside_boxes_without_readable_yolo", "outside_yolo_clipped_only", "outside_yolo_neither")):
+        return False
+    return (d.get("headers_read") == n and d.get("yolo_label_files_read") == n
+            and d.get("out_of_bounds") == outside and d.get("positive_image_overlap") == outside
+            and d.get("outside_yolo_both", -1) + d.get("outside_yolo_raw_only", -1) == outside)
+
 def main():
     root = Path(DATASET_ROOT)
-    report = {"qualification": "E0.3.1-boundary-diagnostics", "source_sha256": SOURCE_SHA256,
+    report = {"qualification": "E0.3.1-policy-check", "source_sha256": SOURCE_SHA256,
               "inference_performed": False, "images_decoded": False,
               "splits": {split: inspect_split(root / split) for split in SPLITS}}
     for split, row in report["splits"].items():
@@ -261,6 +306,14 @@ def main():
                            and not any(row["boundary_diagnostics"]["counts"][key]
                                        for key in ("header_dimension_mismatches", "header_read_failures", "unsafe_image_paths", "unsafe_label_paths"))
                            for row in report["splits"].values())
+    report["strict_raw_passed"] = report["passed"]
+    report["evaluation_policy"] = "coco_manifest_visible_box_clip_v1"
+    for split, row in report["splits"].items():
+        row["policy_passed"] = evaluation_policy(split, row)
+        annotation = root / split / "test.json"
+        if annotation.is_file():
+            row["annotation_sha256"] = hashlib.sha256(annotation.read_bytes()).hexdigest()
+    report["passed"] = all(row["policy_passed"] for row in report["splits"].values())
     payload = json.dumps(report, indent=2, allow_nan=False)
     Path("/kaggle/working/schema_report.json").write_text(payload+"\n", encoding="utf-8")
     print(payload)
