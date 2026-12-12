@@ -1,5 +1,6 @@
 """Synthetic MedGemma 2 E4B GPU feasibility check; no microscopy data."""
 import json
+from contextlib import nullcontext
 import platform
 import re
 import traceback
@@ -25,6 +26,15 @@ def budget_exercised(budget, image_tokens):
     return (budget in SUPPORTED_BUDGETS
             and 0 < image_tokens <= budget
             and (budget != 1120 or image_tokens > 280))
+
+def attention_implementation(budget):
+    """Change only the vision backend for the high-budget qualification."""
+    if budget not in SUPPORTED_BUDGETS:
+        raise ValueError("Unsupported qualification budget")
+    if budget == 1120:
+        return {"": "eager", "vision_config": "sdpa",
+                "text_config": "eager", "audio_config": "eager"}
+    return "eager"
 
 def e4b_device_map():
     """Explicit placement for the observed 42-layer E4B checkpoint.
@@ -97,11 +107,14 @@ def main():
     report = {"model_id": MODEL_ID, "python": platform.python_version(),
               "dtype": "float16", "visual_token_budget": BUDGET,
               "qualification": "E0.2b" if BUDGET == 1120 else "E0.2a",
+              "requested_attention": attention_implementation(BUDGET),
+              "sdpa_kernel_policy": "efficient_only" if BUDGET == 1120 else "not_applicable",
               "max_new_tokens": MAX_NEW_TOKENS, "prompt": PROMPT,
               "source_sha256": SOURCE_SHA256 if "SOURCE_SHA256" in globals() else None,
               "passed": False, "cases": [], "stage": "imports"}
     try:
         import torch
+        from torch.nn.attention import SDPBackend, sdpa_kernel
         import transformers
         import accelerate
         import huggingface_hub
@@ -159,13 +172,21 @@ def main():
         model = AutoModelForMultimodalLM.from_pretrained(
             MODEL_ID, revision=revision, token=token, trust_remote_code=False,
             dtype=torch.float16, device_map=placement,
-            attn_implementation="eager",
+            attn_implementation=attention_implementation(BUDGET),
         ).eval()
         del token
         sync()
         report["load_seconds"] = round(time.perf_counter() - start, 3)
         report["load_memory"] = memory()
         report["device_map"] = {k: str(v) for k, v in model.hf_device_map.items()}
+        report["stage"] = "attention_validation"
+        actual_attention = {name: getattr(getattr(model.config, name), "_attn_implementation", None)
+                            for name in ("vision_config", "text_config", "audio_config")}
+        report["actual_attention"] = actual_attention
+        expected_attention = {"vision_config": "sdpa" if BUDGET == 1120 else "eager",
+                              "text_config": "eager", "audio_config": "eager"}
+        if actual_attention != expected_attention:
+            raise RuntimeError("Unexpected attention backend configuration")
         report["stage"] = "placement_validation"
         if any(v not in ("0", "1", "cuda:0", "cuda:1")
                for v in report["device_map"].values()):
@@ -204,7 +225,9 @@ def main():
                 torch.cuda.reset_peak_memory_stats(i)
             sync()
             start = time.perf_counter()
-            with torch.inference_mode():
+            kernel_context = (sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION)
+                              if BUDGET == 1120 else nullcontext())
+            with torch.inference_mode(), kernel_context:
                 generated = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS,
                                            do_sample=False)
             sync()

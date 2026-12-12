@@ -53,3 +53,9 @@ Scope: only synthetic two-image engineering qualification at 280 visual tokens. 
 ## E0.2b: high visual token budget qualification
 
 Status: implementation prepared, execution pending. Independent private Kaggle notebook with budget 1,120; E0.2a evidence preserved. Same pinned model revision, prompt, images, FP16 and explicit device map. Pin the observed package versions and log runtime versions. Count actual visual placeholders; require >280 and <=1120 on both fixtures in addition to existing acceptance criteria. Patch tensor dimensions may include padding. See [execution instructions](../experiments/E0_2/README.md#e02b-high-visual-token-budget-1120). No high-budget or microscopy feasibility claim until execution.
+
+### E0.2b execution and targeted retry
+
+Researcher-reported first run stopped at Kaggle secret retrieval (BackendError); subsequent run passed authentication, loading and CUDA residency. Source digest reported: `cc63de524933107ea28cab8dea80a72bff3c6df6b109695e8dd5a5b68e066789`, implementation head `5bddd71447e7d39169fcede3972eb1052c63fb94`. Eager high-budget attempt: 1,064 actual visual tokens, 1,146 total tokens, padded patch tensor [1,10080,768]. Positive generation stopped with OutOfMemoryError in eager_attention_forward/softmax, before any prediction. GPU 0/1 peak allocated 13.861/5.796 GiB; peak reserved 13.988/5.799 GiB; loading allocations unchanged at 8.997/5.796 GiB. No negative fixture reached. Overall NOT PASSED.
+
+Corrective candidate: vision-only SDPA with PyTorch efficient-attention-only kernel policy; verify all three backbone config settings, leave 280-token default eager and preserve the high-budget device map, checkpoint, precision and prompt. No automatic fallback, offload, quantization or resolution change. Retry pending; actual kernel compatibility is unverified. Budget and attention backend will differ between E0.2a and corrected E0.2b, so do not attribute latency or memory changes solely to resolution.

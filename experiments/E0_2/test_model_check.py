@@ -1,6 +1,6 @@
 """CPU-only tests; no model dependencies or downloads."""
 import unittest
-from model_check import parse_boxes, iou, EXPECTED, e4b_device_map, normalize_response, budget_exercised
+from model_check import parse_boxes, iou, EXPECTED, e4b_device_map, normalize_response, budget_exercised, attention_implementation
 
 class ParsingTests(unittest.TestCase):
     def test_nonsquare_conversion(self):
@@ -54,6 +54,19 @@ class BudgetTests(unittest.TestCase):
         ):
             with self.subTest(budget=budget, tokens=tokens):
                 self.assertEqual(budget_exercised(budget, tokens), expected)
+
+class AttentionTests(unittest.TestCase):
+    def test_low_budget_unchanged(self):
+        self.assertEqual(attention_implementation(280), "eager")
+
+    def test_high_budget_vision_only(self):
+        self.assertEqual(attention_implementation(1120),
+                         {"": "eager", "vision_config": "sdpa",
+                          "text_config": "eager", "audio_config": "eager"})
+
+    def test_unsupported_budget(self):
+        with self.assertRaises(ValueError):
+            attention_implementation(560)
 
 class PlacementTests(unittest.TestCase):
     def test_decoder_coverage(self):
