@@ -77,3 +77,7 @@ Researcher-reported interactive Kaggle execution. Independently recomputed SHA-2
 | Format | 2/2 normalized valid; 1/2 bare JSON; no truncation |
 
 Positive normalized yxyx [301,145,724,556], original xyxy [116.0,180.6,444.8,434.4]. Compared with E0.2a, observed IoU increases by 1.505 percentage points. At the same high budget, GPU 0's observed peak is 4.419 GiB (31.88%) below the failed eager run's recorded peak. This is a comparison against an incomplete run, not a full-inference memory savings benchmark. Different budget and attention backend confound E0.2a vs E0.2b; single positive/negative fixture and uncontrolled timings do not establish a resolution effect or microscopy performance. Source digest verification does not independently attest execution. CPU tests not independently executed. E0.2 synthetic qualification complete; next E0.3 development-only microscopy pilot. A matched 280-token SDPA control is required before attributing any differences to resolution alone.
+
+## E0.3.1: final dataset schema inspection
+
+Prepared private CPU-only notebook for read-only structural checks on the two independent final test partitions. No image decoding, inference or prompt tuning. Dataset identifier supplied locally; no private image paths or annotations published. Execution pending. A development-only microscopy dataset remains required for E0.3.2. The experimental protocol now defines independent evaluations rather than ID/OOD assignments relative to pretraining. See [instructions](../experiments/E0_3/README.md).
