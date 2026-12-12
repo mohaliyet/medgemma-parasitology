@@ -49,3 +49,7 @@ Positive normalized yxyx: [301,136,714,564]; original-image xyxy: [108.8,180.6,4
 The processor reported 2,520 patch positions (each 768 components) and 348 total input sequence tokens. Both fixtures produced the same shapes. The two positive runs with explicit placement produced identical coordinates; this is limited repeatability evidence, not a determinism guarantee.
 
 Scope: only synthetic two-image engineering qualification at 280 visual tokens. CPU unit-test execution has not been independently confirmed. No microscopy performance, 1,120-token feasibility, or 26B feasibility is established. Next: qualify 1,120 visual tokens using the same fixtures, then proceed to a development-only microscopy pilot.
+
+## E0.2b: high visual token budget qualification
+
+Status: implementation prepared, execution pending. Independent private Kaggle notebook with budget 1,120; E0.2a evidence preserved. Same pinned model revision, prompt, images, FP16 and explicit device map. Pin the observed package versions and log runtime versions. Count actual visual placeholders; require >280 and <=1120 on both fixtures in addition to existing acceptance criteria. Patch tensor dimensions may include padding. See [execution instructions](../experiments/E0_2/README.md#e02b-high-visual-token-budget-1120). No high-budget or microscopy feasibility claim until execution.

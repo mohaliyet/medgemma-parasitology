@@ -1,6 +1,6 @@
 """CPU-only tests; no model dependencies or downloads."""
 import unittest
-from model_check import parse_boxes, iou, EXPECTED, e4b_device_map, normalize_response
+from model_check import parse_boxes, iou, EXPECTED, e4b_device_map, normalize_response, budget_exercised
 
 class ParsingTests(unittest.TestCase):
     def test_nonsquare_conversion(self):
@@ -43,6 +43,17 @@ class ParsingTests(unittest.TestCase):
 
     def test_nonoverlap(self):
         self.assertEqual(iou([0,0,10,10], EXPECTED), 0)
+
+class BudgetTests(unittest.TestCase):
+    def test_budget_exercised(self):
+        for budget, tokens, expected in (
+            (280, 247, True), (280, 280, True), (280, 281, False),
+            (1120, 280, False), (1120, 281, True), (1120, 1080, True),
+            (1120, 1120, True), (1120, 1121, False), (1120, 0, False),
+            (560, 500, False),
+        ):
+            with self.subTest(budget=budget, tokens=tokens):
+                self.assertEqual(budget_exercised(budget, tokens), expected)
 
 class PlacementTests(unittest.TestCase):
     def test_decoder_coverage(self):

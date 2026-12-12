@@ -16,8 +16,15 @@ PROMPT = (
     '[ymin, xmin, ymax, xmax], using integer coordinates from 0 to 1000 '
     'relative to the full image. Return [] if absent. No explanation.'
 )
-BUDGET = 280
+BUDGET = globals().get("VISUAL_TOKEN_BUDGET", 280)
+SUPPORTED_BUDGETS = (280, 1120)
 MAX_NEW_TOKENS = 256
+
+def budget_exercised(budget, image_tokens):
+    """A high-budget run must actually exceed the qualified low-budget cap."""
+    return (budget in SUPPORTED_BUDGETS
+            and 0 < image_tokens <= budget
+            and (budget != 1120 or image_tokens > 280))
 
 def e4b_device_map():
     """Explicit placement for the observed 42-layer E4B checkpoint.
@@ -83,10 +90,13 @@ def iou(a, b):
     return inter / (area_a + area_b - inter)
 
 def main():
+    if BUDGET not in SUPPORTED_BUDGETS:
+        raise ValueError("Unsupported qualification budget")
     output = Path("/kaggle/working")
     output.mkdir(parents=True, exist_ok=True)
     report = {"model_id": MODEL_ID, "python": platform.python_version(),
               "dtype": "float16", "visual_token_budget": BUDGET,
+              "qualification": "E0.2b" if BUDGET == 1120 else "E0.2a",
               "max_new_tokens": MAX_NEW_TOKENS, "prompt": PROMPT,
               "source_sha256": SOURCE_SHA256 if "SOURCE_SHA256" in globals() else None,
               "passed": False, "cases": [], "stage": "imports"}
@@ -132,6 +142,8 @@ def main():
             MODEL_ID, revision=revision, token=token, trust_remote_code=False)
         processor.image_processor.max_soft_tokens = BUDGET
         report["processor_budget"] = processor.image_processor.max_soft_tokens
+        if report["processor_budget"] != BUDGET:
+            raise RuntimeError("Visual token budget mismatch")
         report["stage"] = "placement_plan"
         config = AutoConfig.from_pretrained(
             MODEL_ID, revision=revision, token=token, trust_remote_code=False)
@@ -183,6 +195,9 @@ def main():
             ).to(device, dtype=torch.float16)
             n = inputs["input_ids"].shape[-1]
             row["input_tokens"] = n
+            row["actual_visual_tokens"] = int(
+                (inputs["input_ids"] == processor.image_token_id).sum().item())
+            row["budget_exercised"] = budget_exercised(BUDGET, row["actual_visual_tokens"])
             row["input_shapes"] = {k: list(v.shape) for k, v in inputs.items()
                                    if isinstance(v, torch.Tensor)}
             for i in range(2):
@@ -221,6 +236,7 @@ def main():
                     row["passed"] = not boxes and not row["truncated"]
             except (ValueError, TypeError, KeyError, IndexError) as exc:
                 row["parse_error_type"] = type(exc).__name__
+            row["passed"] = row["passed"] and row["budget_exercised"]
             del inputs, generated, new_tokens
         report["stage"] = "complete"
         report["passed"] = all(c["passed"] for c in report["cases"]) and len(report["cases"]) == 2
@@ -242,7 +258,7 @@ def main():
         payload = json.dumps(report, indent=2, allow_nan=False)
         (output / "model_report.json").write_text(payload + "\n", encoding="utf-8")
         print(payload, flush=True)
-        print("E0.2 PASS" if report["passed"] else "E0.2 NOT PASSED", flush=True)
+        print(f"{report['qualification']} " + ("PASS" if report["passed"] else "NOT PASSED"), flush=True)
 
 if __name__ == "__main__":
     main()

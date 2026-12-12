@@ -1,4 +1,4 @@
-# E0.2a: MedGemma 2 E4B synthetic inference
+# E0.2: MedGemma 2 E4B synthetic inference
 
 Goal: verify gated model access, FP16 loading across dual T4s, image-conditioned generation, structured parsing and memory/latency logging. No research dataset. A red rectangle and a blank image are engineering fixtures, not scientific performance evidence.
 
@@ -32,3 +32,18 @@ Transformers 5.15.0, FP16, eager attention, explicit placement: input embeddings
 Positive fixture: one rectangle, IoU >= 0.5 with expected original-image box. Negative fixture: empty JSON array. Both must parse and avoid truncation. Accept bare JSON or a single complete Markdown JSON fence; retain the original response, wrapper type and strict raw JSON compliance separately. No extraction from prose, syntax repair or coordinate repair is permitted. A failure may be a model capability or format failure rather than a hardware failure; inspect individual stages. No automatic semantic repair or retry. The 26B quantized model is a separate conditional qualification.
 
 Reference: [official model card and Transformers example](https://huggingface.co/google/medgemma-2-E4B-it), [Kaggle CLI secrets](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md).
+
+## E0.2b: high visual token budget (1,120)
+
+Preserve E0.2a's qualified result and use a separate private notebook. From the repository root:
+
+```bash
+python3 -m unittest discover -s experiments/E0_2 -p 'test_*.py'
+read -rp "Kaggle username: " KAGGLE_USER
+python3 experiments/E0_2/prepare.py "$KAGGLE_USER" --budget 1120
+kaggle kernels push -p .kaggle/e0-2b --no-run --accelerator NvidiaTeslaT4
+```
+
+Open https://www.kaggle.com/code/YOUR_USERNAME/medgemma-e4b-high-resolution. Enable the existing Hugging_Face secret, internet and dual T4; keep private. Run All interactively. Share model_report.json from /kaggle/working (or printed report); the low-budget notebook is not overwritten. The generator now pins the observed Transformers, Accelerate and HF Hub versions; the Kaggle base image remains externally managed and runtime versions are logged.
+
+The checkpoint, images, prompt, FP16, eager attention, device map and decoding limit are unchanged. Set max_soft_tokens=1120 and count the actual image placeholder tokens in input_ids. The cap is not necessarily the realized token count. Each fixture must exercise >280 and <=1120 image tokens and satisfy the original detection and parsing criteria. Both must complete without offload or truncation. Record patch tensor shapes, actual token counts, IoU, memory and inference latency. Comparison to E0.2a is descriptive (separate sessions, single run per fixture); not a controlled speed benchmark or microscopy result. Do not automatically lower the budget if the run fails.
