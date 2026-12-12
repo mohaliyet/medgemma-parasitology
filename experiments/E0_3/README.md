@@ -25,3 +25,13 @@ Rerun the same generator and private CPU notebook. The updated inspector reads i
 The reported diagnostics support COCO-manifest evaluation (752 and 1,009 images) with in-memory clipping of all ground-truth boxes to visible image extent. Preserve the raw boxes for a prespecified sensitivity analysis. The single unreferenced P1.5v2 JPEG has no YOLO label and is not a negative sample. The policy check preserves `strict_raw_passed` and separately checks the documented exception counts, category aliases and integrity counters; it records SHA-256 of each original JSON. A changed inventory requires investigation, not automatic acceptance. No final inference or data mutation. Rerun the same CPU notebook to verify the candidate gate; full image-content manifest and Kaggle dataset version must still be pinned before final evaluation.
 
 **Final E0.3.1 status:** PASS under the documented policy on the researcher-reported run; strict raw validation remains false. Both annotation JSON fingerprints are available in the private report. No repeat inspection is required unless data or policy changes. Next: implement and qualify the development-only microscopy adapter, including visible-box clipping and raw-coordinate sensitivity analysis. The development dataset must be separate from both final manifests.
+
+## E0.3.2a: CPU detection and evaluation core
+
+Run from repository root:
+
+```bash
+python3 -m unittest discover -s experiments/E0_3 -p 'test_*.py' -v
+```
+
+The core uses only the Python standard library; the earlier boundary notebook also uses Pillow. The draft prompt asks for four exact species labels and visible-part normalized yxyx boxes. Parser rejects entire malformed responses, including duplicate keys and invalid classes/coordinates; single complete Markdown fence allowed. No NMS, score fabrication or semantic repair. The COCO manifest includes empty-annotation images and ignores unreferenced files; GT raw and visible clipped coordinates are both retained. Crowd/ignore flags require a separate policy. Matching uses deterministic min-cost max-flow, maximizing match count before total IoU among class-compatible edges at threshold 0.5. Undefined ratios are null, not zero. Count MAE/bias computed per image, including invalid model responses as empty; positive bias means overcount. Missing/infrastructure failures block aggregation. Both raw and clipped analyses use identical predictions. The prompt is provisional and requires development-only testing. No final inference is authorized; the next implementation is a checkpointed inference runner with separate development manifest and frozen final protocol.
