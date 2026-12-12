@@ -1,0 +1,34 @@
+# E0.2a: MedGemma 2 E4B synthetic inference
+
+Goal: verify gated model access, FP16 loading across dual T4s, image-conditioned generation, structured parsing and memory/latency logging. No research dataset. A red rectangle and a blank image are engineering fixtures, not scientific performance evidence.
+
+## First-time authorization
+
+1. Sign in to [the model page](https://huggingface.co/google/medgemma-2-E4B-it) and accept the model's access terms.
+2. Create a read-only or fine-grained gated-model read token at [Hugging Face tokens](https://huggingface.co/settings/tokens). Do not paste it into code, terminal commands, GitHub or chat.
+3. From repository root:
+
+```bash
+python3 -m unittest discover -s experiments/E0_2 -p 'test_*.py'
+read -rp "Kaggle username: " KAGGLE_USER
+python3 experiments/E0_2/prepare.py "$KAGGLE_USER"
+kaggle kernels push -p .kaggle/e0-2 --no-run --accelerator NvidiaTeslaT4
+```
+
+4. Open https://www.kaggle.com/code/YOUR_USERNAME/medgemma-e4b-check in the editor. Add-ons > Secrets: create/attach `HF_TOKEN`. Verify private visibility, internet enabled and GPU T4 x2. Save Version > Save & Run All. Do not re-push via CLI after attaching secrets without rechecking attachment.
+
+```bash
+kaggle kernels status "$KAGGLE_USER/medgemma-e4b-check"
+kaggle kernels output "$KAGGLE_USER/medgemma-e4b-check" -p .kaggle/e0-2-output -o
+cat .kaggle/e0-2-output/model_report.json
+```
+
+If dependency installation fails before a report is written, inspect the notebook log. A completed kernel alone does not establish PASS: inspect the report's stage and passed flag. Failure diagnostics omit exception messages to avoid credential exposure. Share the report, never tokens.
+
+## Configuration and interpretation
+
+Transformers 5.15.0, FP16, eager attention, auto placement with 12 GiB budget per GPU, no CPU/disk offload permitted. Resolve and log model commit SHA before loading. 280 visual token budget for initial qualification (1,120 will be checked separately before full detection). Greedy decoding with thinking disabled; 256 generated token limit. Package versions recorded; full dependency lock remains future work. HF cache stays outside the Kaggle output directory. Actual GPU usage may differ from the placement budget; measure allocated and reserved peaks per GPU, not entire device usage.
+
+Positive fixture: one rectangle, IoU >= 0.5 with expected original-image box. Negative fixture: empty JSON array. Both must parse and avoid truncation. A failure may be a model capability or format failure rather than a hardware failure; inspect individual stages. No automatic repair or retry. The 26B quantized model is a separate conditional qualification.
+
+Reference: [official model card and Transformers example](https://huggingface.co/google/medgemma-2-E4B-it), [Kaggle CLI secrets](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md).

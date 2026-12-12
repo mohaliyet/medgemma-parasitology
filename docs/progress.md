@@ -18,4 +18,8 @@ Status: PASS (researcher-reported execution and retrieved JSON, 2026-12-12; not 
 | FP16 matrix multiplication | PASS on both devices |
 | Report retrieval | PASS |
 
-E0.2 model-loading and synthetic image inference are separate milestones. A dual-GPU arithmetic check is not evidence that the 26B model fits or that its multimodal inference works. T4 lacks native BF16 acceleration; prefer FP16-compatible configurations and measure actual peak memory per device.
+A dual-GPU arithmetic check does not establish model feasibility. T4 lacks native BF16 acceleration.
+
+## E0.2a: MedGemma 2 E4B synthetic check
+
+Status: implementation proposed; GPU execution pending. See [instructions](../experiments/E0_2/README.md). The synthetic rectangle/blank pair qualifies engineering behavior, not parasite recognition. No 26B feasibility result yet.
