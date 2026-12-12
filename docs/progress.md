@@ -22,4 +22,6 @@ A dual-GPU arithmetic check does not establish model feasibility. T4 lacks nativ
 
 ## E0.2a: MedGemma 2 E4B synthetic check
 
-Status: implementation proposed; GPU execution pending. See [instructions](../experiments/E0_2/README.md). The synthetic rectangle/blank pair qualifies engineering behavior, not parasite recognition. No 26B feasibility result yet.
+Status: first run NOT PASSED (researcher-reported JSON). Authentication, processor loading and checkpoint dispatch succeeded with Transformers 5.15.0 and Accelerate 1.15.0. Automatic placement allocated 2.257 GiB on GPU 0 and 11.960 GiB on GPU 1, with `model.embed_vision`, `model.embed_audio` and parts of the audio tower on disk. The no-offload guard stopped before inference. Source SHA-256: `17d9376f93ad6f96a772da14d5738eb2e2e6f325f800e6c24dd5d66aedb488e9`; model revision `394ee9f08c07a240872abc64a7b63e0bb8cbc13b`.
+
+Corrective candidate: explicit 12/30 decoder-layer split, co-locate visual and PLE input paths on GPU 0, retain FP16 and the same checkpoint revision, verify CUDA residency and capture sanitized traceback locations. Retry pending; no GPU-only or inference claim. See [instructions](../experiments/E0_2/README.md). The synthetic rectangle/blank pair qualifies engineering behavior, not parasite recognition. No 26B feasibility result yet.

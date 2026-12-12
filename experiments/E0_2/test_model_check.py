@@ -1,6 +1,6 @@
 """CPU-only tests; no model dependencies or downloads."""
 import unittest
-from model_check import parse_boxes, iou, EXPECTED
+from model_check import parse_boxes, iou, EXPECTED, e4b_device_map
 
 class ParsingTests(unittest.TestCase):
     def test_nonsquare_conversion(self):
@@ -22,6 +22,28 @@ class ParsingTests(unittest.TestCase):
 
     def test_nonoverlap(self):
         self.assertEqual(iou([0,0,10,10], EXPECTED), 0)
+
+class PlacementTests(unittest.TestCase):
+    def test_decoder_coverage(self):
+        placement = e4b_device_map()
+        keys = [key for key in placement
+                if key.startswith("model.language_model.layers.")]
+        self.assertEqual(len(keys), 42)
+        for i in range(42):
+            self.assertEqual(placement[f"model.language_model.layers.{i}"],
+                             0 if i < 12 else 1)
+        self.assertEqual(set(placement.values()), {0, 1})
+
+    def test_input_path_colocation(self):
+        placement = e4b_device_map()
+        for key in ("model.vision_tower", "model.embed_vision", "lm_head",
+                    "model.language_model.embed_tokens",
+                    "model.language_model.embed_tokens_per_layer",
+                    "model.language_model.per_layer_model_projection",
+                    "model.language_model.per_layer_projection_norm",
+                    "model.language_model.rotary_emb"):
+            with self.subTest(key=key):
+                self.assertEqual(placement[key], 0)
 
 if __name__ == "__main__":
     unittest.main()

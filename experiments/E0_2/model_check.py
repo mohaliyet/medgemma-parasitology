@@ -1,12 +1,12 @@
 """Synthetic MedGemma 2 E4B GPU feasibility check; no microscopy data."""
 import json
-import math
 import platform
-import re
+import traceback
 import time
 from pathlib import Path
 
 MODEL_ID = "google/medgemma-2-E4B-it"
+MODEL_REVISION = "394ee9f08c07a240872abc64a7b63e0bb8cbc13b"
 WIDTH, HEIGHT = 800, 600
 EXPECTED = [120, 180, 440, 420]  # xyxy, exclusive end
 PROMPT = (
@@ -17,6 +17,32 @@ PROMPT = (
 )
 BUDGET = 280
 MAX_NEW_TOKENS = 256
+
+def e4b_device_map():
+    """Explicit placement for the observed 42-layer E4B checkpoint.
+
+    Keep visual and per-layer embedding paths on the input GPU. Put
+    the audio tower (unused for this test) and later decoder layers
+    on GPU 1. Neither CPU nor disk offloading is permitted.
+    """
+    placement = {
+        "model.vision_tower": 0,
+        "model.embed_vision": 0,
+        "model.language_model.embed_tokens": 0,
+        "model.language_model.embed_tokens_per_layer": 0,
+        "model.language_model.per_layer_model_projection": 0,
+        "model.language_model.per_layer_projection_norm": 0,
+        "model.language_model.rotary_emb": 0,
+        "model.language_model.norm": 1,
+        "model.audio_tower": 1,
+        "model.embed_audio": 1,
+        "lm_head": 0,
+    }
+    placement.update({
+        f"model.language_model.layers.{i}": 0 if i < 12 else 1
+        for i in range(42)
+    })
+    return placement
 
 def parse_boxes(text):
     """Strict JSON schema and normalized yxyx -> original xyxy."""
@@ -62,8 +88,7 @@ def main():
         import transformers
         import accelerate
         import huggingface_hub
-        from huggingface_hub import HfApi
-        from transformers import AutoProcessor, AutoModelForMultimodalLM
+        from transformers import AutoConfig, AutoProcessor, AutoModelForMultimodalLM
         from PIL import Image, ImageDraw
         from kaggle_secrets import UserSecretsClient
 
@@ -93,23 +118,28 @@ def main():
         token = UserSecretsClient().get_secret("Hugging_Face")
         if not token:
             raise RuntimeError("Missing Hugging_Face secret")
-        revision = HfApi().model_info(MODEL_ID, token=token).sha
-        if not revision or not re.fullmatch(r"[0-9a-f]{40}", revision):
-            raise RuntimeError("Could not resolve model revision")
+        revision = MODEL_REVISION
         report["model_revision"] = revision
         report["stage"] = "processor_loading"
         processor = AutoProcessor.from_pretrained(
             MODEL_ID, revision=revision, token=token, trust_remote_code=False)
         processor.image_processor.max_soft_tokens = BUDGET
         report["processor_budget"] = processor.image_processor.max_soft_tokens
+        report["stage"] = "placement_plan"
+        config = AutoConfig.from_pretrained(
+            MODEL_ID, revision=revision, token=token, trust_remote_code=False)
+        if config.text_config.num_hidden_layers != 42:
+            raise RuntimeError("Unexpected decoder layer count")
+        placement = e4b_device_map()
+        report["placement_strategy"] = "explicit_e4b_12_30"
+        report["requested_device_map"] = placement
         report["stage"] = "model_loading"
         for i in range(2):
             torch.cuda.reset_peak_memory_stats(i)
         start = time.perf_counter()
         model = AutoModelForMultimodalLM.from_pretrained(
             MODEL_ID, revision=revision, token=token, trust_remote_code=False,
-            dtype=torch.float16, device_map="auto",
-            max_memory={0: "12GiB", 1: "12GiB"},
+            dtype=torch.float16, device_map=placement,
             attn_implementation="eager",
         ).eval()
         del token
@@ -117,9 +147,18 @@ def main():
         report["load_seconds"] = round(time.perf_counter() - start, 3)
         report["load_memory"] = memory()
         report["device_map"] = {k: str(v) for k, v in model.hf_device_map.items()}
-        if any(v in ("cpu", "disk", "meta") for v in report["device_map"].values()):
+        report["stage"] = "placement_validation"
+        if any(v not in ("0", "1", "cuda:0", "cuda:1")
+               for v in report["device_map"].values()):
             raise RuntimeError("Unexpected offload")
+        non_cuda = [name for name, param in model.named_parameters()
+                    if param.device.type != "cuda"]
+        report["non_cuda_parameters"] = non_cuda
+        if non_cuda:
+            raise RuntimeError("Unexpected non-CUDA parameters")
         device = model.get_input_embeddings().weight.device
+        if device != torch.device("cuda:0"):
+            raise RuntimeError("Unexpected input device")
         report["input_device"] = str(device)
         report["stage"] = "inference"
         for case in ("positive", "negative"):
@@ -173,6 +212,12 @@ def main():
     except Exception as exc:
         # Avoid printing exception text that could contain request credentials.
         report["error_type"] = type(exc).__name__
+        # Stack locations only: omit exception messages, locals and source lines.
+        report["error_frames"] = [
+            {"file": Path(frame.filename).name, "line": frame.lineno,
+             "function": frame.name}
+            for frame in traceback.extract_tb(exc.__traceback__)[-10:]
+        ]
         if "torch" in locals() and torch.cuda.is_available():
             try:
                 report["failure_memory"] = memory()
